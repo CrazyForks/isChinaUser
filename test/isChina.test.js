@@ -344,7 +344,7 @@ test("isChinaByTimeZone recognizes legacy tzdata aliases", () => {
   });
 });
 
-test("isChinaByNetwork distinguishes GFW pattern from offline and open networks", async () => {
+test("isChinaByNetwork distinguishes 大陆 pattern from offline and open networks", async () => {
   const originalFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
   const makeFetch = ({ blockedSiteReachable, controlSiteReachable }) => {
     return (url) => {
@@ -365,7 +365,7 @@ test("isChinaByNetwork distinguishes GFW pattern from offline and open networks"
     });
     assert.equal(await isChinaByNetwork(), false);
 
-    // 探针被墙、对照可达 → 典型 GFW 特征
+    // 探针被墙、对照可达 → 典型 大陆 特征
     globalThis.fetch = makeFetch({
       blockedSiteReachable: false,
       controlSiteReachable: true,
