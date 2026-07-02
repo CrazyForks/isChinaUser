@@ -250,6 +250,16 @@
         background: #fef0c7;
       }
 
+      .badge.loaded {
+        color: var(--blue);
+        background: #d1e9ff;
+      }
+
+      .badge.error {
+        color: var(--amber);
+        background: #fef0c7;
+      }
+
       .font-list {
         display: flex;
         flex-wrap: wrap;
@@ -616,7 +626,7 @@
                   ({ url, reachable }) => `
                     <span class="font-item network-item" title="${url}">
                       <strong class="network-url">${formatProbeUrl(url)}</strong>
-                      <span class="badge ${reachable ? "yes" : "no"}">${reachable ? "Yes" : "No"}</span>
+                      <span class="badge ${reachable ? "loaded" : "error"}">${reachable ? "loaded" : "error"}</span>
                     </span>
                   `,
                 )
