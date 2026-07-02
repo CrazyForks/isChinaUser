@@ -345,44 +345,107 @@ test("isChinaByTimeZone recognizes legacy tzdata aliases", () => {
 });
 
 test("isChinaByNetwork distinguishes 大陆 pattern from offline and open networks", async () => {
-  const originalFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
-  const makeFetch = ({ blockedSiteReachable, controlSiteReachable }) => {
-    return (url) => {
-      const reachable = url.includes("gstatic")
-        ? blockedSiteReachable
-        : controlSiteReachable;
-      return reachable
-        ? Promise.resolve({ ok: true })
-        : Promise.reject(new Error("network error"));
+  const originalImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
+  const makeImage = ({ blockedSiteReachable, controlSiteReachable }) => {
+    return class ImageMock {
+      onload = null;
+      onerror = null;
+
+      set src(url) {
+        const reachable = url.includes("gstatic") || url.includes("chatgpt")
+          ? blockedSiteReachable
+          : controlSiteReachable;
+
+        queueMicrotask(() => {
+          if (reachable) {
+            this.onload?.();
+          } else {
+            this.onerror?.();
+          }
+        });
+      }
     };
   };
 
   try {
     // 探针可达 → 非大陆网络
-    globalThis.fetch = makeFetch({
+    globalThis.Image = makeImage({
       blockedSiteReachable: true,
       controlSiteReachable: true,
     });
     assert.equal(await isChinaByNetwork(), false);
 
     // 探针被墙、对照可达 → 典型 大陆 特征
-    globalThis.fetch = makeFetch({
+    globalThis.Image = makeImage({
       blockedSiteReachable: false,
       controlSiteReachable: true,
     });
     assert.equal(await isChinaByNetwork(), true);
 
     // 全部不可达 → 可能离线，无法判断
-    globalThis.fetch = makeFetch({
+    globalThis.Image = makeImage({
       blockedSiteReachable: false,
       controlSiteReachable: false,
     });
     assert.equal(await isChinaByNetwork(), null);
   } finally {
-    if (originalFetch) {
-      Object.defineProperty(globalThis, "fetch", originalFetch);
+    if (originalImage) {
+      Object.defineProperty(globalThis, "Image", originalImage);
     } else {
-      delete globalThis.fetch;
+      delete globalThis.Image;
+    }
+  }
+});
+
+test("isChinaByNetwork supports custom probes and detailed results", async () => {
+  const originalImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
+
+  try {
+    globalThis.Image = class ImageMock {
+      onload = null;
+      onerror = null;
+
+      set src(url) {
+        const reachable = url.includes("custom-control");
+
+        queueMicrotask(() => {
+          if (reachable) {
+            this.onload?.();
+          } else {
+            this.onerror?.();
+          }
+        });
+      }
+    };
+
+    const detail = await isChinaByNetwork({
+      detail: true,
+      probes: {
+        noChina: ["https://example.com/custom-blocked.png"],
+        global: ["https://example.com/custom-control.png"],
+      },
+    });
+
+    assert.deepEqual(detail, {
+      result: true,
+      probes: [
+        {
+          type: "noChina",
+          url: "https://example.com/custom-blocked.png",
+          reachable: false,
+        },
+        {
+          type: "global",
+          url: "https://example.com/custom-control.png",
+          reachable: true,
+        },
+      ],
+    });
+  } finally {
+    if (originalImage) {
+      Object.defineProperty(globalThis, "Image", originalImage);
+    } else {
+      delete globalThis.Image;
     }
   }
 });

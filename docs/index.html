@@ -274,6 +274,49 @@
         font-size: 12px;
       }
 
+      .network-summary {
+        margin-top: 12px;
+      }
+
+      .network-groups {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 12px;
+      }
+
+      .network-group {
+        min-width: 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px;
+        background: #f8fafc;
+      }
+
+      .network-group-title {
+        display: block;
+        margin-bottom: 10px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .network-group .font-list {
+        margin-top: 0;
+      }
+
+      .network-item {
+        max-width: 100%;
+      }
+
+      .network-url {
+        display: block;
+        max-width: min(34vw, 320px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
       .environment {
         grid-column: 1 / -1;
         padding: 20px;
@@ -333,8 +376,13 @@
         }
 
         .dashboard,
-        .meta-grid {
+        .meta-grid,
+        .network-groups {
           grid-template-columns: 1fr;
+        }
+
+        .network-url {
+          max-width: calc(100vw - 128px);
         }
 
         .summary {
@@ -444,6 +492,10 @@
             <div class="section-label">字体检测</div>
             <div id="fontList" class="font-list" aria-live="polite"></div>
           </div>
+          <div class="environment-fonts">
+            <div class="section-label">网络可达性</div>
+            <div id="networkList" class="font-list" aria-live="polite"></div>
+          </div>
         </article>
       </section>
 
@@ -462,12 +514,20 @@
         isChinaByEmoji,
         isChinaByFont,
         isChinaByLanguage,
+        isChinaByNetwork,
         isChinaByTimeZone,
         isChinaUser,
       } = window.isChinaUser;
 
       const mainlandToggle = document.getElementById("mainlandToggle");
       const strictToggle = document.getElementById("strictToggle");
+      const networkProbes = {
+        noChina: [
+          "https://www.gstatic.com/images/branding/searchlogo/ico/favicon.ico",
+          "https://chatgpt.com/favicon.ico",
+        ],
+        global: ["https://www.baidu.com/favicon.ico"],
+      };
 
       const resultText = {
         true: "Yes",
@@ -537,7 +597,120 @@
           .join("");
       }
 
-      function render() {
+      function formatProbeUrl(url) {
+        try {
+          const parsed = new URL(url);
+          return `${parsed.hostname}${parsed.pathname}`;
+        } catch {
+          return url;
+        }
+      }
+
+      function renderProbeGroup(title, probes) {
+        return `
+          <div class="network-group">
+            <span class="network-group-title">${title}</span>
+            <div class="font-list">
+              ${probes
+                .map(
+                  ({ url, reachable }) => `
+                    <span class="font-item network-item" title="${url}">
+                      <strong class="network-url">${formatProbeUrl(url)}</strong>
+                      <span class="badge ${reachable ? "yes" : "no"}">${reachable ? "Yes" : "No"}</span>
+                    </span>
+                  `,
+                )
+                .join("")}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderNetworkList(detail) {
+        const list = document.getElementById("networkList");
+
+        if (!detail) {
+          list.innerHTML = `
+            <span class="font-item">
+              <strong>Image API unavailable</strong>
+              <span class="badge null">N/A</span>
+            </span>
+          `;
+          return;
+        }
+
+        const summary = `
+          <div class="network-summary">
+            <span class="font-item">
+            <strong>中国特征</strong>
+            <span class="badge ${
+              detail.result === true ? "yes" : detail.result === false ? "no" : "null"
+            }">${resultText[String(detail.result)]}</span>
+            </span>
+          </div>
+        `;
+        const noChinaProbes = detail.probes.filter(({ type }) => type === "noChina");
+        const globalProbes = detail.probes.filter(({ type }) => type === "global");
+        const probes = `
+          <div class="network-groups">
+            ${renderProbeGroup("中国大陆不可达", noChinaProbes)}
+            ${renderProbeGroup("全球可达", globalProbes)}
+          </div>
+        `;
+
+        list.innerHTML = summary + probes;
+      }
+
+      function renderNetworkPending() {
+        const list = document.getElementById("networkList");
+        const pendingGroups = [
+          {
+            title: "中国大陆不可达",
+            probes: networkProbes.noChina.map((url) => ({ url, reachable: null })),
+          },
+          {
+            title: "全球可达",
+            probes: networkProbes.global.map((url) => ({ url, reachable: null })),
+          },
+        ];
+
+        list.innerHTML = `
+          <div class="network-summary">
+            <span class="font-item">
+              <strong>中国特征</strong>
+              <span class="badge null">...</span>
+            </span>
+          </div>
+          <div class="network-groups">
+            ${pendingGroups
+              .map(
+                ({ title, probes }) => `
+                  <div class="network-group">
+                    <span class="network-group-title">${title}</span>
+                    <div class="font-list">
+                      ${probes
+                        .map(
+                          ({ url }) => `
+                            <span class="font-item network-item" title="${url}">
+                              <strong class="network-url">${formatProbeUrl(url)}</strong>
+                              <span class="badge null">...</span>
+                            </span>
+                          `,
+                        )
+                        .join("")}
+                    </div>
+                  </div>
+                `,
+              )
+              .join("")}
+          </div>
+        `;
+      }
+
+      let renderId = 0;
+
+      async function render() {
+        const currentRenderId = ++renderId;
         const options = {
           mainland: mainlandToggle.checked,
           strict: strictToggle.checked,
@@ -568,6 +741,7 @@
         setBadge("emojiResult", emoji);
         setBadge("fontResult", font);
         renderFontList(fontChecks);
+        renderNetworkPending();
 
         document.getElementById("languageMeta").textContent =
           navigator.language || "Unknown";
@@ -576,6 +750,15 @@
         document.getElementById("timeZoneMeta").textContent = getTimeZone();
         document.getElementById("platformMeta").textContent =
           navigator.platform || "Unknown";
+
+        const network = await isChinaByNetwork({
+          timeout: 3000,
+          detail: true,
+          probes: networkProbes,
+        });
+        if (currentRenderId === renderId) {
+          renderNetworkList(network);
+        }
       }
 
       mainlandToggle.addEventListener("change", render);

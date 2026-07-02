@@ -35,10 +35,15 @@ isChinaUser({ mainland: true }); // true
 4. 使用纯英文操作系统，避免系统字体库有特定中文字体，如仿宋、等线等
 5. 避免无法显示某些特殊 Emoji，这个最麻烦因为很多情况下跟随设备无法更改，需要修改相关操作系统配置文件。
 
-  
- > 这里不包括 IP 地址， 以上的前提都是 IP 地址干净的情况下的额外措施。
+> 这里不包括 IP 地址， 以上的前提都是 IP 地址干净的情况下的额外措施。
 
 ## API
+
+### `isChinaUser()`
+
+综合判断当前用户是否更像中国用户。
+
+它会把语言、时区、Emoji 设备特征、中文字体四类信号做组合判断，只要任意一个信号为正，就返回 `true`。
 
 ### `isChinaByLanguage(options?)`
 
@@ -96,8 +101,6 @@ isChinaByTimeZone({
 - 返回 `false` 表示未命中
 - 返回 `null` 表示无法判断（Windows、无 DOM 环境、设备不支持彩色 Emoji 渲染等）
 
-
-
 ### `isChinaByFont(options?)`
 
 检测浏览器是否能使用常见中文字体，例如 `DengXian`、`FangSong` 等。
@@ -125,19 +128,11 @@ isChinaByFont({
 });
 ```
 
-### `isChinaUser()`
-
-综合判断当前用户是否更像中国用户。
-
-它会把语言、时区、Emoji 设备特征、中文字体四类信号做组合判断，只要任意一个信号为正，就返回 `true`。
-
-
-
 ### `isChinaByNetwork(options?)`
 
-**异步**方法，通过网络可达性判断当前网络出口是否在中国大陆。由于要发跨域请求，不会默认使用， 如果有需要手动使用。
+**异步**方法，通过网络可达性判断当前网络出口是否在中国大陆。由于要加载远程探针图片，不会默认使用， 如果有需要手动使用。
 
-原理：同时请求一个大陆无法访问的资源（`https://www.gstatic.com/generate_204`）和一个大陆可达的资源（`https://www.baidu.com/favicon.ico`）：
+原理：同时加载大陆通常无法访问的探针图片（默认包含 `https://www.gstatic.com/images/branding/searchlogo/ico/favicon.ico`、`https://chatgpt.com/favicon.ico`）和大陆可达的对照图片（默认包含 `https://www.baidu.com/favicon.ico`）：
 
 - 探针可达 → 返回 `false`（不在大陆网络，或已走代理）
 - 探针不可达但对照可达 → 返回 `true`
@@ -147,10 +142,25 @@ isChinaByFont({
 const result = await isChinaByNetwork({ timeout: 3000 });
 ```
 
+也可以传入自定义探针，并通过 `detail: true` 获取每个探针的可达性：
+
+```ts
+const detail = await isChinaByNetwork({
+  timeout: 3000,
+  detail: true,
+  probes: {
+    noChina: ["https://example.com/blocked-in-mainland.png"],
+    global: ["https://example.com/reachable-everywhere.png"],
+  },
+});
+
+// detail.result: boolean | null
+// detail.probes: { type: "noChina" | "global"; url: string; reachable: boolean }[]
+```
+
 与其它几个设备侧信号不同，这个方法反映的是**当前网络出口**，更接近服务端实际看到的用户位置——如果你想知道某个网站/API 会不会把你当成中国用户，这是权重最高的信号。
 
-注意：会产生真实网络请求，且结果受代理/VPN 影响（这正是它的用途）。默认的 `isChinaUser()` 是同步方法，不包含此检测，需要单独调用。
-
+注意：会产生真实图片加载请求，且结果受代理/VPN 影响（这正是它的用途）。**默认的 `isChinaUser()` 是同步方法，不包含此检测，需要单独调用**
 
 ## 推荐用法
 
@@ -174,11 +184,6 @@ const isFontMatch = isChinaByFont({
 
 console.log({ isCNLang, isCST, isEmojiMatch, isFontMatch });
 ```
-
-
-
-
-
 
 ## 说明
 

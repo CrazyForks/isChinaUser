@@ -3,6 +3,11 @@ import { DEFAULT_CHINESE_FONTS, isChinaByFont } from "./isChinaByFont";
 import { isChinaByLanguage } from "./isChinaByLanguage";
 import { isChinaByNetwork } from "./isChinaByNetwork";
 import { isChinaByTimeZone } from "./isChinaByTimeZone";
+export type {
+  IsChinaByNetworkDetailResult,
+  IsChinaByNetworkOptions,
+  IsChinaByNetworkProbeResult,
+} from "./isChinaByNetwork";
 
 export {
   DEFAULT_CHINESE_FONTS,
