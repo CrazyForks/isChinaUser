@@ -44,16 +44,33 @@
             isChinaByFont: ()=>/* reexport */ isChinaByFont,
             DEFAULT_CHINESE_FONTS: ()=>/* reexport */ DEFAULT_CHINESE_FONTS,
             isChinaByLanguage: ()=>/* reexport */ isChinaByLanguage,
+            isChinaByNetwork: ()=>/* reexport */ isChinaByNetwork,
             isChinaByTimeZone: ()=>/* reexport */ isChinaByTimeZone
         });
         /** 通过 Emoji 判断当前设备是否是中国大陆用户
- *  如果 🇹🇼 字符无法显示，说明是中国大陆用户
+ *  如果 🇹🇼 字符无法彩色显示（渲染为黑白字母或完全不渲染），说明更像中国大陆设备
+ *
+ *  为了避免误报，会先用 😀 做对照：
+ *  如果设备连普通 Emoji 都无法彩色渲染（如无彩色 Emoji 字体的 Linux、
+ *  开启指纹保护的浏览器），返回 null 表示无法判断，而不是误报为 true
  *
  * 如果是 Windows 环境，不能通过此方法判断，因为 Windows 所有国旗 Emoji 都不支持显示 */ function isChinaByEmoji() {
+            if ("undefined" == typeof document) return null;
             if (isWindows()) return null;
-            let detectChar = "🇹🇼";
-            let result = getCharColors(detectChar);
-            return result.isMono;
+            try {
+                // 对照组：😀 在所有支持彩色 Emoji 的设备上都应渲染为彩色
+                const control = getCharColors("😀");
+                if (0 === control.opaquePixelCount || control.isMono) // 设备本身不支持彩色 Emoji 渲染（或 canvas 被指纹保护干扰），无法判断
+                return null;
+                const flag = getCharColors("🇹🇼");
+                if (0 === flag.opaquePixelCount) // 对照组正常但旗帜完全不渲染 → 系统屏蔽了该 Emoji
+                return true;
+                // 渲染为黑白（通常是 "TW" 字母回退）→ 系统屏蔽了旗帜图案
+                return flag.isMono;
+            } catch  {
+                // canvas 不可用（如某些无头环境）时返回无法判断，而不是抛错
+                return null;
+            }
         }
         function getCharColors(char) {
             const canvas = document.createElement("canvas");
@@ -72,12 +89,14 @@
             const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const colorSet = new Set();
             let isMono = true;
+            let opaquePixelCount = 0;
             for(let i = 0; i < imageData.data.length; i += 4){
                 const r = imageData.data[i];
                 const g = imageData.data[i + 1];
                 const b = imageData.data[i + 2];
                 const a = imageData.data[i + 3];
                 if (a > 0) {
+                    opaquePixelCount++;
                     const color = `${r},${g},${b}`;
                     colorSet.add(color);
                     // 判断颜色是否为黑白（即 R、G、B 值相同）
@@ -89,11 +108,15 @@
             canvas.remove();
             return {
                 colors,
-                isMono
+                isMono,
+                opaquePixelCount
             };
         }
         /** 判断是否为 Windows 系统 */ function isWindows() {
-            return navigator.platform.startsWith("Win");
+            var _navigator_platform;
+            if (null === (_navigator_platform = navigator.platform) || void 0 === _navigator_platform ? void 0 : _navigator_platform.startsWith("Win")) return true;
+            // navigator.platform 已被废弃，部分浏览器可能返回空，回退到 userAgent
+            return /Windows/i.test(navigator.userAgent ?? "");
         }
         /**
  * 通过浏览器可用中文字体判断是否更像中文用户环境
@@ -135,16 +158,61 @@
         /**
  * 通过语言设置判断是否是中国用户
  */ function isChinaByLanguage(options) {
+            if ("undefined" == typeof navigator) return false;
             const navigatorLanguage = navigator.language || navigator.userLanguage || "en";
             const languages = navigator.languages || [
                 navigatorLanguage
             ];
             const isChinese = (lang)=>{
-                if (null == options ? void 0 : options.mainland) return /^zh(-CN|-Hans)?$/i.test(lang);
+                if (null == options ? void 0 : options.mainland) // 匹配 zh、zh-CN、zh-Hans、zh-Hans-CN（Chrome 等浏览器会输出完整 BCP 47 标签）
+                return /^zh(-Hans)?(-CN)?$/i.test(lang);
                 return /^zh/i.test(lang);
             };
             if (null == options ? void 0 : options.strict) return isChinese(languages[0]);
             return languages.some(isChinese);
+        }
+        /**
+ * 通过网络可达性判断是否是中国大陆网络环境（GFW 探测）
+ *
+ * 原理：同时探测两个资源
+ * - 探针：在中国大陆被屏蔽的资源（gstatic generate_204）
+ * - 对照：在大陆和海外都可达的资源（baidu favicon）
+ *
+ * 结果：
+ * - 探针可达 → 不在大陆网络（或已走代理），返回 false
+ * - 探针不可达但对照可达 → 典型大陆特征，返回 true
+ * - 两者都不可达 → 可能离线或被浏览器扩展拦截，返回 null（无法判断）
+ *
+ * 与语言/时区/字体等设备信号不同，此方法反映的是**当前网络出口**，
+ * 更接近服务端（如各类 API）实际看到的用户位置。
+ * 注意：这是异步方法，且会产生真实网络请求。
+ */ async function isChinaByNetwork(options) {
+            if ("function" != typeof fetch) return null;
+            const timeout = (null == options ? void 0 : options.timeout) ?? 3000;
+            const probe = async (url)=>{
+                const controller = "function" == typeof AbortController ? new AbortController() : void 0;
+                const timer = setTimeout(()=>null == controller ? void 0 : controller.abort(), timeout);
+                try {
+                    // no-cors：只关心请求是否完成，不读取响应内容
+                    await fetch(url, {
+                        mode: "no-cors",
+                        cache: "no-store",
+                        signal: null == controller ? void 0 : controller.signal
+                    });
+                    return true;
+                } catch  {
+                    return false;
+                } finally{
+                    clearTimeout(timer);
+                }
+            };
+            const [blockedSiteReachable, controlSiteReachable] = await Promise.all([
+                probe("https://www.gstatic.com/generate_204"),
+                probe("https://www.baidu.com/favicon.ico")
+            ]);
+            if (blockedSiteReachable) return false;
+            if (controlSiteReachable) return true;
+            return null;
         }
         /**
  * 通过时区判断是否是中国用户
@@ -158,13 +226,19 @@
                         "Asia/Chongqing",
                         "Asia/Harbin",
                         "Asia/Urumqi",
-                        "Asia/Beijing"
+                        "Asia/Kashgar",
+                        "Asia/Beijing",
+                        // tzdata 旧式别名，部分老系统/容器环境会直接返回
+                        "PRC"
                     ];
                     const greaterChinaTimeZones = [
                         ...mainlandTimeZones,
                         "Asia/Hong_Kong",
                         "Asia/Macau",
-                        "Asia/Taipei"
+                        "Asia/Taipei",
+                        // tzdata 旧式别名
+                        "Hongkong",
+                        "ROC"
                     ];
                     // 根据 options 决定使用哪个时区集合
                     const targetZones = new Set(mainland ? mainlandTimeZones : greaterChinaTimeZones);
@@ -175,6 +249,8 @@
             return false;
             {
                 // 如果没有 Intl 或无法获取时区，使用 UTC 偏移量判断
+                // 注意：UTC+8 同时覆盖新加坡、马来西亚、菲律宾、文莱、蒙古、澳大利亚珀斯等地区，
+                // 此回退存在较大误报范围；且无法区分大陆与港澳台（mainland 选项在此路径下不生效）
                 const offset = new Date().getTimezoneOffset();
                 // 中国标准时间 UTC+8，对应的分钟偏移量为 -480
                 return -480 === offset;
