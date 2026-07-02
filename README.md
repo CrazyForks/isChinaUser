@@ -10,6 +10,9 @@
 - 字体信息：检测浏览器可用的常见中文字体
 - 网络特征：通过部分网络可达性探测判断当前网络出口（异步，可选）
 
+## 示例站点
+[https://yarna.github.io/isChinaUser/](https://yarna.github.io/isChinaUser/)
+
 ## 安装
 
 ```bash
@@ -191,6 +194,4 @@ console.log({ isCNLang, isCST, isEmojiMatch, isFontMatch });
 - `isChinaUser()` 偏向“尽量识别”，不是法律意义或身份意义上的严格归类
 - 如果要仅识别中国大陆用户，需要使用 `{ mainland: true }` 参数
 
-## 示例站点
 
-[https://yarna.github.io/isChinaUser/](https://yarna.github.io/isChinaUser/)
